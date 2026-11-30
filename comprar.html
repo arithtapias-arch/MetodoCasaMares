@@ -32,6 +32,12 @@ main{flex:1;padding:56px 0 72px}
 .trust{display:flex;gap:22px;flex-wrap:wrap;margin-top:28px;font-size:14px;color:var(--on-navy-mute)}
 .trust span{display:flex;align-items:center;gap:8px}
 .trust b{width:20px;height:20px;border-radius:50%;background:var(--green-s);color:var(--green);display:grid;place-items:center;font-size:12px}
+.prop{margin:24px 0 0;background:var(--card);border-radius:20px;overflow:hidden;box-shadow:0 20px 50px #0004}
+.prop[hidden],.prop img[hidden]{display:none}
+.prop img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft)}
+.prop figcaption{padding:16px 18px}
+.prop b{display:block;font:700 18px/1.3 Montserrat,Inter,sans-serif;color:var(--ink)}
+.prop span{display:block;color:var(--mute);font-size:15px;margin-top:4px}
 .quiz{background:var(--card);border-radius:26px;padding:34px;box-shadow:0 20px 60px #0005;min-height:440px;display:flex;flex-direction:column;position:relative}
 .bar{height:6px;background:var(--soft);border-radius:9px;overflow:hidden;margin-bottom:10px}
 .bar i{display:block;height:100%;width:0;background:var(--brand);border-radius:9px;transition:width .35s}
@@ -89,6 +95,10 @@ footer a{color:#fff}
    <span class="eyebrow" id="eyebrow"></span>
    <h1 id="titulo"></h1>
    <p id="subtitulo"></p>
+   <figure class="prop" id="prop" hidden>
+    <img id="propImg" alt="" hidden>
+    <figcaption><b id="propTit"></b><span id="propDat"></span></figcaption>
+   </figure>
    <div class="trust"><span><b>✓</b>Sin compromiso</span><span><b>✓</b>Tus datos no se comparten</span></div>
   </div>
 
@@ -246,6 +256,27 @@ const $ = id => document.getElementById(id);
 document.title = (MODE === 'visita' ? 'Visita' : 'Tu búsqueda') + ' | ' + CONFIG.marca;
 $('eyebrow').textContent = TXT.eyebrow; $('titulo').textContent = TXT.titulo; $('subtitulo').textContent = TXT.sub;
 $('finalHint').textContent = TXT.finalHint; $('msgLabel').textContent = TXT.msgLabel; $('f_msg').placeholder = TXT.msgPh;
+/* Ficha pública de la propiedad (la crea el CRM): foto, datos y responsable */
+let FICHA = null;
+const IS_ID = /^v\d{10,}[a-z0-9]*$/.test(REF);
+async function cargarFicha() {
+  if (!IS_ID) return;
+  try {
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents/web/${REF}?key=${FB.apiKey}`);
+    if (!r.ok) return;
+    const f = (await r.json()).fields || {}, s = k => (f[k] && typeof f[k].stringValue === 'string') ? f[k].stringValue : '';
+    FICHA = { ownerUid: s('ownerUid'), ownerNombre: s('ownerNombre') };
+    if (MODE !== 'visita') return;
+    const num = v => /^\d+(\.\d+)?$/.test(v) ? (+v).toLocaleString('es-ES') : v;
+    const precio = s('precio') ? num(s('precio')) + (/€/.test(s('precio')) ? '' : ' €') : '';
+    $('propTit').textContent = s('alias') || 'La vivienda que te interesa';
+    $('propDat').textContent = [s('zona') || s('municipio'), precio, s('habitaciones') && s('habitaciones') + ' hab.', s('m2') && s('m2') + ' m²'].filter(Boolean).join(' · ');
+    const img = s('portada');
+    if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img)) { $('propImg').src = img; $('propImg').alt = s('alias') || 'Foto de la vivienda'; $('propImg').hidden = false; }
+    $('prop').hidden = false;
+  } catch (e) { console.warn('Sin ficha de la propiedad', e); }
+}
+cargarFicha();
 document.querySelectorAll('[data-cfg]').forEach(e => e.textContent = CONFIG[e.dataset.cfg] || '');
 $('yr').textContent = new Date().getFullYear();
 if (CONFIG.telefonoVisible) $('telPie').innerHTML = ` · <a href="tel:+${CONFIG.whatsapp || CONFIG.telefonoVisible.replace(/\D/g,'')}">${CONFIG.telefonoVisible}</a>`;
@@ -348,7 +379,10 @@ function buildLead() {
     fechaISO: `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`, createdAt: Date.now(),
     ownerUid: '', ownerNombre: '', consentimiento: true, ...u,
   };
-  if (/^v\d{10,}[a-z0-9]*$/.test(REF)) lead.viviendaId = REF;          // ID real del CRM: queda enlazado
+  if (IS_ID) lead.viviendaId = REF;                                    // ID real del CRM: queda enlazado
+  if (IS_ID && FICHA && FICHA.ownerUid) {                              // se asigna al responsable de la propiedad
+    lead.ownerUid = FICHA.ownerUid; lead.ownerNombre = FICHA.ownerNombre.slice(0, 80);
+  }
   if (A.necesitaVender === 'Sí' || A.necesitaVender === 'No') lead.necesitaVender = A.necesitaVender;
   if (sells) Object.assign(lead, { inmuebleVenta: A.inmuebleVenta || '', poblacionVenta: A.poblacionVenta === 'Otra zona' ? '' : (A.poblacionVenta || '') });
   if (MODE === 'busqueda') Object.assign(lead, {
@@ -368,7 +402,10 @@ async function send() {
   const id = 'l' + Date.now() + Math.random().toString(36).slice(2, 7);
   const url = `https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents/leads?documentId=${id}&key=${FB.apiKey}`;
   try {
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: toFs(buildLead()) }) });
+    const lead = buildLead(), post = o => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: toFs(o) }) });
+    let r = await post(lead);
+    // Si el responsable no se pudo comprobar, se guarda igualmente sin asignar.
+    if (r.status === 403 && lead.ownerUid) r = await post({ ...lead, ownerUid: '', ownerNombre: '' });
     if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 300));
     try { localStorage.setItem('lz_sent', Date.now()); } catch (e) {}
     if (typeof fbq === 'function') fbq('track', 'Lead');
