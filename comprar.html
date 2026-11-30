@@ -22,7 +22,22 @@ a{color:inherit}
 .btn:disabled{opacity:.6;cursor:wait}
 .eyebrow{font:600 12.5px Montserrat,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:var(--sky)}
 header{background:var(--navy)}
-.nav{display:flex;align-items:center;height:64px}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;height:64px}
+.cat-btn{color:#fff;text-decoration:none;font:600 14px Inter,sans-serif;border:1.5px solid #ffffff59;border-radius:999px;padding:8px 16px;white-space:nowrap}
+.cat-btn:hover{background:#ffffff14;border-color:#fff}
+.cat-btn[hidden]{display:none}
+#catalogo[hidden],#principal[hidden]{display:none}
+.cat-tit{color:#fff;font-size:clamp(28px,4vw,40px);margin-top:12px}
+.cat-sub{color:var(--on-navy-mute);margin:12px 0 28px}
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:20px}
+.cat-msg{color:var(--on-navy-mute)}
+.cat-card{background:var(--card);border-radius:20px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 50px #0004}
+.cat-card img,.cat-card .noimg{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft)}
+.cat-card .body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:4px;flex:1}
+.cat-card b{font:700 18px/1.3 Montserrat,Inter,sans-serif}
+.cat-card span{color:var(--mute);font-size:15px}
+.cat-card .btn{margin-top:auto;align-self:flex-start;padding:12px 20px;font-size:15px}
+.cat-card .body .btn{margin-top:14px}
 .logo{font:800 17px Montserrat,sans-serif;letter-spacing:.32em;text-decoration:none;display:flex;align-items:center;color:#fff;white-space:nowrap}
 .logo svg{height:1.95em;width:auto;margin:0 .32em 0 .02em;flex:none}
 main{flex:1;padding:56px 0 72px}
@@ -86,11 +101,18 @@ footer a{color:#fff}
 <header>
  <div class="wrap nav">
   <a class="logo" id="home" href="./" aria-label="Casa Mares Real Estate">CASA<svg viewBox="0 0 16 64" aria-hidden="true"><use href="#key"/></svg>MARES</a>
+  <a class="cat-btn" id="catBtn" href="#">Catálogo</a>
  </div>
 </header>
 
 <main>
- <div class="wrap grid">
+ <section class="wrap" id="catalogo" hidden>
+  <span class="eyebrow">Catálogo</span>
+  <h1 class="cat-tit">Viviendas en venta</h1>
+  <p class="cat-sub">Elige la que te interese y solicita tu visita.</p>
+  <div class="cat-grid" id="catGrid"><p class="cat-msg">Cargando viviendas…</p></div>
+ </section>
+ <div class="wrap grid" id="principal">
   <div class="intro">
    <span class="eyebrow" id="eyebrow"></span>
    <h1 id="titulo"></h1>
@@ -233,6 +255,7 @@ const LABEL = { 'Paga sin hipoteca':'Compro sin hipoteca', 'Sin estudio':'Aún n
 /* Textos de cada modo */
 const P = new URLSearchParams(location.search);
 const MODE = P.get('m') === 'busqueda' ? 'busqueda' : 'visita';
+const CAT = P.get('m') === 'catalogo';
 const REF = (P.get('p') || '').replace(/[^\w-]/g, '').slice(0, 40);
 const TXT = {
   visita: {
@@ -257,22 +280,62 @@ document.title = (MODE === 'visita' ? 'Visita' : 'Tu búsqueda') + ' | ' + CONFI
 $('eyebrow').textContent = TXT.eyebrow; $('titulo').textContent = TXT.titulo; $('subtitulo').textContent = TXT.sub;
 $('finalHint').textContent = TXT.finalHint; $('msgLabel').textContent = TXT.msgLabel; $('f_msg').placeholder = TXT.msgPh;
 /* Ficha pública de la propiedad (la crea el CRM): foto, datos y responsable */
+const DOCS = `https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents`;
+const FOTO_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+function datos(s) {
+  const num = v => /^\d+(\.\d+)?$/.test(v) ? (+v).toLocaleString('es-ES') : v;
+  const precio = s('precio') ? num(s('precio')) + (/€/.test(s('precio')) ? '' : ' €') : '';
+  return [s('zona') || s('municipio'), precio, s('habitaciones') && s('habitaciones') + ' hab.', s('m2') && s('m2') + ' m²'].filter(Boolean).join(' · ');
+}
+/* Enlaces internos: conservan el origen (Instagram, campaña) */
+const ORIG = {};
+['o','utm_source','utm_medium','utm_campaign','utm_content'].forEach(k => { const v = P.get(k); if (v) ORIG[k] = v.slice(0, 100); });
+const enlace = extra => 'comprar.html?' + new URLSearchParams({ ...extra, ...ORIG }).toString();
+
+/* ---------- Catálogo: todas las viviendas en venta ---------- */
+$('catBtn').href = enlace({ m: 'catalogo' });
+async function cargarCatalogo() {
+  const grid = $('catGrid'), msg = t => { grid.innerHTML = ''; const p = document.createElement('p'); p.className = 'cat-msg'; p.textContent = t; grid.append(p); };
+  try {
+    const r = await fetch(`${DOCS}/web?pageSize=100&key=${FB.apiKey}`);
+    if (!r.ok) throw new Error(r.status);
+    const docs = ((await r.json()).documents || []).map(d => ({ id: d.name.split('/').pop(), f: d.fields || {} }))
+      .filter(d => /^v\d{10,}[a-z0-9]*$/.test(d.id))
+      .sort((a, b) => (+(b.f.actualizado?.integerValue || 0)) - (+(a.f.actualizado?.integerValue || 0)));
+    if (!docs.length) return msg('Ahora mismo no hay viviendas publicadas. Vuelve pronto.');
+    grid.innerHTML = '';
+    for (const { id, f } of docs) {
+      const s = k => (f[k] && typeof f[k].stringValue === 'string') ? f[k].stringValue : '';
+      const card = document.createElement('article'); card.className = 'cat-card';
+      if (FOTO_OK.test(s('portada'))) { const im = document.createElement('img'); im.src = s('portada'); im.alt = s('alias') || 'Foto de la vivienda'; im.loading = 'lazy'; card.append(im); }
+      else { const ni = document.createElement('div'); ni.className = 'noimg'; card.append(ni); }
+      const body = document.createElement('div'); body.className = 'body';
+      const b = document.createElement('b'); b.textContent = s('alias') || 'Vivienda en venta';
+      const sp = document.createElement('span'); sp.textContent = datos(s);
+      const a = document.createElement('a'); a.className = 'btn p'; a.textContent = 'Solicitar visita'; a.href = enlace({ m: 'visita', p: id });
+      body.append(b, sp, a); card.append(body); grid.append(card);
+    }
+  } catch (e) { console.error('Catálogo', e); msg('No se pudo cargar el catálogo. Inténtalo de nuevo en unos minutos.'); }
+}
+if (CAT) {
+  document.title = 'Catálogo | ' + CONFIG.marca;
+  $('catBtn').hidden = true; $('principal').hidden = true; $('catalogo').hidden = false;
+  cargarCatalogo();
+}
 let FICHA = null;
 const IS_ID = /^v\d{10,}[a-z0-9]*$/.test(REF);
 async function cargarFicha() {
   if (!IS_ID) return;
   try {
-    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents/web/${REF}?key=${FB.apiKey}`);
+    const r = await fetch(`${DOCS}/web/${REF}?key=${FB.apiKey}`);
     if (!r.ok) return;
     const f = (await r.json()).fields || {}, s = k => (f[k] && typeof f[k].stringValue === 'string') ? f[k].stringValue : '';
     FICHA = { ownerUid: s('ownerUid'), ownerNombre: s('ownerNombre') };
     if (MODE !== 'visita') return;
-    const num = v => /^\d+(\.\d+)?$/.test(v) ? (+v).toLocaleString('es-ES') : v;
-    const precio = s('precio') ? num(s('precio')) + (/€/.test(s('precio')) ? '' : ' €') : '';
     $('propTit').textContent = s('alias') || 'La vivienda que te interesa';
-    $('propDat').textContent = [s('zona') || s('municipio'), precio, s('habitaciones') && s('habitaciones') + ' hab.', s('m2') && s('m2') + ' m²'].filter(Boolean).join(' · ');
+    $('propDat').textContent = datos(s);
     const img = s('portada');
-    if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img)) { $('propImg').src = img; $('propImg').alt = s('alias') || 'Foto de la vivienda'; $('propImg').hidden = false; }
+    if (FOTO_OK.test(img)) { $('propImg').src = img; $('propImg').alt = s('alias') || 'Foto de la vivienda'; $('propImg').hidden = false; }
     $('prop').hidden = false;
   } catch (e) { console.warn('Sin ficha de la propiedad', e); }
 }
