@@ -38,6 +38,28 @@ header{background:var(--navy)}
 .cat-card span{color:var(--mute);font-size:15px}
 .cat-card .btn{margin-top:auto;align-self:flex-start;padding:12px 20px;font-size:15px}
 .cat-card .body .btn{margin-top:14px}
+.cat-card .ph{position:relative;display:block;padding:0;border:0;background:none;cursor:pointer;width:100%}
+.cat-card .ph[disabled]{cursor:default}
+.cat-card .nf{position:absolute;right:12px;bottom:12px;background:#102c55d9;color:#fff;font:600 13px Inter,sans-serif;border-radius:999px;padding:6px 12px}
+.cat-card .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.cat-card .acts .btn{margin:0}
+.btn.g{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}
+.btn.g:hover{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.gal{border:0;padding:0;background:#0b1d38;color:#fff;width:min(960px,100vw);max-width:100vw;max-height:100svh;border-radius:20px;overflow:hidden}
+.gal::backdrop{background:#000c}
+.gal-top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px}
+.gal-top b{font:700 16px/1.3 Montserrat,Inter,sans-serif}
+.gal-x{background:#ffffff1f;border:0;color:#fff;width:40px;height:40px;border-radius:50%;font-size:22px;cursor:pointer;flex:none}
+.gal-stage{position:relative;background:#000;aspect-ratio:4/3;display:grid;place-items:center;touch-action:pan-y}
+.gal-stage img{width:100%;height:100%;object-fit:contain;display:block}
+.gal-nav{position:absolute;top:50%;transform:translateY(-50%);background:#ffffffe6;color:var(--ink);border:0;width:44px;height:44px;border-radius:50%;font-size:24px;cursor:pointer}
+.gal-nav.prev{left:10px}.gal-nav.next{right:10px}
+.gal-nav[disabled]{opacity:.35;cursor:default}
+.gal-stage img[hidden],.gal-msg[hidden],.gal-nav[hidden]{display:none}
+.gal-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;flex-wrap:wrap}
+.gal-n{color:var(--on-navy-mute);font-size:14px}
+.gal-msg{color:var(--on-navy-mute);padding:20px;text-align:center}
+@media (max-width:560px){.gal{border-radius:0;width:100vw;height:100svh;max-height:100svh}.gal[open]{display:flex;flex-direction:column}.gal-stage{flex:1;aspect-ratio:auto}}
 .logo{font:800 17px Montserrat,sans-serif;letter-spacing:.32em;text-decoration:none;display:flex;align-items:center;color:#fff;white-space:nowrap}
 .logo svg{height:1.95em;width:auto;margin:0 .32em 0 .02em;flex:none}
 main{flex:1;padding:56px 0 72px}
@@ -211,6 +233,17 @@ footer a{color:#fff}
  </div>
 </footer>
 
+<dialog id="gal" class="gal" aria-label="Fotos de la vivienda">
+ <div class="gal-top"><b id="galTit"></b><button class="gal-x" id="galX" aria-label="Cerrar">×</button></div>
+ <div class="gal-stage" id="galStage">
+  <img id="galImg" alt="">
+  <p class="gal-msg" id="galMsg" hidden></p>
+  <button class="gal-nav prev" id="galPrev" aria-label="Foto anterior">‹</button>
+  <button class="gal-nav next" id="galNext" aria-label="Foto siguiente">›</button>
+ </div>
+ <div class="gal-foot"><span class="gal-n" id="galN"></span><a class="btn p" id="galVisita" href="#">Solicitar visita</a></div>
+</dialog>
+
 <dialog id="privDlg" style="max-width:640px;border:0;border-radius:18px;padding:28px;background:var(--card);color:var(--ink)">
  <h3 style="margin-bottom:12px">Política de privacidad</h3>
  <p style="font-size:15px;color:var(--mute)" id="privText"></p>
@@ -307,16 +340,53 @@ async function cargarCatalogo() {
     for (const { id, f } of docs) {
       const s = k => (f[k] && typeof f[k].stringValue === 'string') ? f[k].stringValue : '';
       const card = document.createElement('article'); card.className = 'cat-card';
-      if (FOTO_OK.test(s('portada'))) { const im = document.createElement('img'); im.src = s('portada'); im.alt = s('alias') || 'Foto de la vivienda'; im.loading = 'lazy'; card.append(im); }
-      else { const ni = document.createElement('div'); ni.className = 'noimg'; card.append(ni); }
+      const tit = s('alias') || 'Vivienda en venta', nf = Math.min(10, parseInt(s('nfotos'), 10) || 0), visita = enlace({ m: 'visita', p: id });
+      const ph = document.createElement('button'); ph.type = 'button'; ph.className = 'ph';
+      if (FOTO_OK.test(s('portada'))) { const im = document.createElement('img'); im.src = s('portada'); im.alt = tit; im.loading = 'lazy'; ph.append(im); }
+      else { const ni = document.createElement('div'); ni.className = 'noimg'; ph.append(ni); }
+      if (nf) { const t = document.createElement('span'); t.className = 'nf'; t.textContent = `${nf} ${nf === 1 ? 'foto' : 'fotos'}`; ph.append(t); ph.setAttribute('aria-label', `Ver fotos de ${tit}`); ph.onclick = () => abrirGaleria(id, tit, nf, visita); }
+      else ph.disabled = true;
+      card.append(ph);
       const body = document.createElement('div'); body.className = 'body';
-      const b = document.createElement('b'); b.textContent = s('alias') || 'Vivienda en venta';
+      const b = document.createElement('b'); b.textContent = tit;
       const sp = document.createElement('span'); sp.textContent = datos(s);
-      const a = document.createElement('a'); a.className = 'btn p'; a.textContent = 'Solicitar visita'; a.href = enlace({ m: 'visita', p: id });
-      body.append(b, sp, a); card.append(body); grid.append(card);
+      const acts = document.createElement('div'); acts.className = 'acts';
+      if (nf) { const vf = document.createElement('button'); vf.type = 'button'; vf.className = 'btn g'; vf.textContent = 'Ver fotos'; vf.onclick = () => abrirGaleria(id, tit, nf, visita); acts.append(vf); }
+      const a = document.createElement('a'); a.className = 'btn p'; a.textContent = 'Solicitar visita'; a.href = visita; acts.append(a);
+      body.append(b, sp, acts); card.append(body); grid.append(card);
     }
   } catch (e) { console.error('Catálogo', e); msg('No se pudo cargar el catálogo. Inténtalo de nuevo en unos minutos.'); }
 }
+/* ---------- Galería de fotos (se cargan al abrirla) ---------- */
+const GAL = { fotos: [], i: 0, token: 0 };
+function pintarGaleria() {
+  const n = GAL.fotos.length, src = GAL.fotos[GAL.i];
+  $('galImg').hidden = !src; if (src) { $('galImg').src = src; $('galImg').alt = `${$('galTit').textContent}, foto ${GAL.i + 1} de ${n}`; }
+  $('galN').textContent = n ? `Foto ${GAL.i + 1} de ${n}` : '';
+  $('galPrev').disabled = GAL.i <= 0; $('galNext').disabled = GAL.i >= n - 1;
+  $('galPrev').hidden = $('galNext').hidden = n < 2;
+}
+async function abrirGaleria(id, tit, nf, visita) {
+  const tk = ++GAL.token; GAL.fotos = []; GAL.i = 0;
+  $('galTit').textContent = tit; $('galVisita').href = visita;
+  $('galMsg').textContent = 'Cargando fotos…'; $('galMsg').hidden = false; pintarGaleria();
+  if (!$('gal').open) $('gal').showModal();
+  const res = await Promise.all(Array.from({ length: nf }, (_, i) =>
+    fetch(`${DOCS}/webFotos/${id}_${i}?key=${FB.apiKey}`).then(r => r.ok ? r.json() : null).catch(() => null)));
+  if (tk !== GAL.token) return;
+  GAL.fotos = res.map(d => d && d.fields && d.fields.data && d.fields.data.stringValue).filter(x => FOTO_OK.test(x || ''));
+  $('galMsg').hidden = !!GAL.fotos.length; $('galMsg').textContent = GAL.fotos.length ? '' : 'No se pudieron cargar las fotos.';
+  pintarGaleria();
+}
+const mover = d => { const j = GAL.i + d; if (j >= 0 && j < GAL.fotos.length) { GAL.i = j; pintarGaleria(); } };
+$('galPrev').onclick = () => mover(-1); $('galNext').onclick = () => mover(1);
+$('galX').onclick = () => $('gal').close();
+$('gal').addEventListener('click', e => { if (e.target === $('gal')) $('gal').close(); });
+$('gal').addEventListener('keydown', e => { if (e.key === 'ArrowLeft') mover(-1); if (e.key === 'ArrowRight') mover(1); });
+let x0 = null;
+$('galStage').addEventListener('pointerdown', e => { x0 = e.clientX; });
+$('galStage').addEventListener('pointerup', e => { if (x0 !== null && Math.abs(e.clientX - x0) > 40) mover(e.clientX < x0 ? 1 : -1); x0 = null; });
+
 if (CAT) {
   document.title = 'Catálogo | ' + CONFIG.marca;
   $('catBtn').hidden = true; $('principal').hidden = true; $('catalogo').hidden = false;
@@ -330,7 +400,7 @@ async function cargarFicha() {
     const r = await fetch(`${DOCS}/web/${REF}?key=${FB.apiKey}`);
     if (!r.ok) return;
     const f = (await r.json()).fields || {}, s = k => (f[k] && typeof f[k].stringValue === 'string') ? f[k].stringValue : '';
-    FICHA = { ownerUid: s('ownerUid'), ownerNombre: s('ownerNombre') };
+    FICHA = { ownerUid: s('ownerUid') };
     if (MODE !== 'visita') return;
     $('propTit').textContent = s('alias') || 'La vivienda que te interesa';
     $('propDat').textContent = datos(s);
@@ -444,7 +514,7 @@ function buildLead() {
   };
   if (IS_ID) lead.viviendaId = REF;                                    // ID real del CRM: queda enlazado
   if (IS_ID && FICHA && FICHA.ownerUid) {                              // se asigna al responsable de la propiedad
-    lead.ownerUid = FICHA.ownerUid; lead.ownerNombre = FICHA.ownerNombre.slice(0, 80);
+    lead.ownerUid = FICHA.ownerUid;
   }
   if (A.necesitaVender === 'Sí' || A.necesitaVender === 'No') lead.necesitaVender = A.necesitaVender;
   if (sells) Object.assign(lead, { inmuebleVenta: A.inmuebleVenta || '', poblacionVenta: A.poblacionVenta === 'Otra zona' ? '' : (A.poblacionVenta || '') });
