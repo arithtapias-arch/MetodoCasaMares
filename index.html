@@ -545,7 +545,7 @@ function buildLead() {
     tipoLead: A.tipoLead, estado: 'nuevo',
     nombre: nombre.slice(0, 60), apellidos: ap.join(' ').slice(0, 80),
     telefono: $('f_tel').value.trim().slice(0, 20), email: $('f_email').value.trim().slice(0, 120),
-    origen: /^(ig|instagram)$/.test(src) ? 'Instagram' : 'Otro', idioma: 'es',
+    origen: /^(ig|instagram)$/.test(src) ? 'Instagram' : /^(tt|tiktok)$/.test(src) ? 'TikTok' : 'Otro', idioma: 'es',
     canal: 'Landing web', notas: resumen,
     motivoDetalle: $('f_msg').value.trim().slice(0, 1200),
     fecha: `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}`, fechaISO: iso, createdAt: Date.now(),
